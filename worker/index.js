@@ -19,8 +19,24 @@
  *    page), HSTS, no framing (clickjacking), no MIME sniffing, a tight
  *    referrer and permissions policy.
  *
+ * 5. One address. www.<domain> and the old *.workers.dev address answer
+ *    page requests with a permanent redirect to SITE_HOST. /api/* is never
+ *    redirected (Stripe does not follow redirects on webhooks), and local
+ *    dev hosts are left alone.
+ *
  *   npx wrangler secret put ORIGIN_SHARED_SECRET   (same value as the backend)
  */
+
+/** A 301 to the real domain for www / workers.dev page requests, else null. */
+export function canonicalRedirect(request, env) {
+  const host = env.SITE_HOST;
+  const url = new URL(request.url);
+  if (!host || url.hostname === host) return null;
+  const legacy = url.hostname === `www.${host}` || url.hostname.endsWith('.workers.dev');
+  if (!legacy || url.pathname.startsWith('/api/')) return null;
+  if (request.method !== 'GET' && request.method !== 'HEAD') return null;
+  return Response.redirect(`https://${host}${url.pathname}${url.search}`, 301);
+}
 
 const PROXY_PREFIXES = ['/api/', '/uploads/'];
 
@@ -57,6 +73,8 @@ function withSecurityHeaders(response) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    const redirect = canonicalRedirect(request, env);
+    if (redirect) return redirect;
 
     if (PROXY_PREFIXES.some((p) => url.pathname.startsWith(p))) {
       if (!env.API_ORIGIN) {

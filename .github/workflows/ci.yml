@@ -32,7 +32,7 @@ concurrency:
 
 env:
   NODE_VERSION: '22'
-  SITE_URL: https://revellebeauty.fvarlee.workers.dev
+  SITE_URL: https://revelle-beauty.com
 
 jobs:
   static:

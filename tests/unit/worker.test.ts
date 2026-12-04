@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 // @ts-expect-error -- plain JS Worker module, no type declarations
 import worker, { SECURITY_HEADERS } from '../../worker/index.js';
 
-type Env = { API_ORIGIN?: string; ORIGIN_SHARED_SECRET?: string; ASSETS: { fetch: (r: Request) => Promise<Response> } };
+type Env = { API_ORIGIN?: string; ORIGIN_SHARED_SECRET?: string; SITE_HOST?: string; ASSETS: { fetch: (r: Request) => Promise<Response> } };
 
 const assets = { fetch: async () => new Response('<!doctype html>', { headers: { 'Content-Type': 'text/html' } }) };
 const env = (over: Partial<Env> = {}): Env => ({
@@ -63,5 +63,48 @@ describe('Cloudflare Worker', () => {
   it('answers a clear 503 when the API origin is not configured', async () => {
     const res = await worker.fetch(new Request('https://shop.example/api/products'), env({ API_ORIGIN: undefined }));
     expect(res.status).toBe(503);
+  });
+
+  describe('one address: revelle-beauty.com', () => {
+    const site = (over: Partial<Env> = {}) => env({ SITE_HOST: 'revelle-beauty.com', ...over });
+
+    it('www redirects permanently to the domain, keeping the path and query', async () => {
+      const res = await worker.fetch(new Request('https://www.revelle-beauty.com/product/abc?shade=hs01'), site());
+      expect(res.status).toBe(301);
+      expect(res.headers.get('Location')).toBe('https://revelle-beauty.com/product/abc?shade=hs01');
+    });
+
+    it('the old workers.dev address redirects to the domain', async () => {
+      const res = await worker.fetch(new Request('https://revellebeauty.fvarlee.workers.dev/shop/lips'), site());
+      expect(res.status).toBe(301);
+      expect(res.headers.get('Location')).toBe('https://revelle-beauty.com/shop/lips');
+    });
+
+    it('the API is never redirected (Stripe webhooks do not follow redirects)', async () => {
+      const seen = captureUpstream();
+      const res = await worker.fetch(
+        new Request('https://revellebeauty.fvarlee.workers.dev/api/webhooks/stripe', { method: 'POST', body: '{}' }),
+        site(),
+      );
+      expect(res.status).toBe(200);
+      expect(seen[0]!.url).toBe('http://api.internal/api/webhooks/stripe');
+    });
+
+    it('the domain itself is served, with security headers', async () => {
+      const res = await worker.fetch(new Request('https://revelle-beauty.com/'), site());
+      expect(res.status).toBe(200);
+      expect(res.headers.get('Strict-Transport-Security')).toBe(SECURITY_HEADERS['Strict-Transport-Security']);
+    });
+
+    it('local dev and unconfigured deploys are never redirected', async () => {
+      expect((await worker.fetch(new Request('http://localhost:8787/shop'), site())).status).toBe(200);
+      expect((await worker.fetch(new Request('https://x.workers.dev/shop'), env())).status).toBe(200);
+    });
+
+    it('a form post to an old address is not turned into a GET', async () => {
+      const seen = captureUpstream();
+      await worker.fetch(new Request('https://www.revelle-beauty.com/api/auth/login', { method: 'POST', body: '{}' }), site());
+      expect(seen).toHaveLength(1);
+    });
   });
 });

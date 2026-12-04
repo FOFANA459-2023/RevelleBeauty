@@ -12,12 +12,24 @@
     // This replaces the Pages-style `_redirects` file, which Workers rejects
     // as an infinite loop.
     "not_found_handling": "single-page-application",
-    // These paths must reach the Worker (to be proxied to the API) instead of
-    // falling through to the SPA fallback above.
-    "run_worker_first": ["/api/*", "/uploads/*"]
+    // Every request reaches the Worker first: /api/* and /uploads/* are
+    // proxied, www + workers.dev page requests redirect to the domain, and
+    // everything else is served from ASSETS with the security headers.
+    "run_worker_first": true
   },
 
+  // The store's domain (DNS on Cloudflare; registered at GoDaddy). Custom
+  // domains get their DNS records and HTTPS certificates automatically.
+  "routes": [
+    { "pattern": "revelle-beauty.com", "custom_domain": true },
+    { "pattern": "www.revelle-beauty.com", "custom_domain": true }
+  ],
+  // Kept on while Stripe's webhook still points here; pages redirect.
+  "workers_dev": true,
+
   "vars": {
+    // The one address customers see; www and workers.dev redirect here.
+    "SITE_HOST": "revelle-beauty.com",
     // The deployed backend (Oracle Cloud VM). Two Workers-runtime constraints
     // shape this value: fetch() to a raw IP returns error 1003, so the
     // sslip.io wildcard DNS provides a hostname; and only standard ports are
