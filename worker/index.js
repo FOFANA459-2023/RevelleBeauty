@@ -19,23 +19,29 @@
  *    page), HSTS, no framing (clickjacking), no MIME sniffing, a tight
  *    referrer and permissions policy.
  *
- * 5. One address. www.<domain> and the old *.workers.dev address answer
- *    page requests with a permanent redirect to SITE_HOST. /api/* is never
- *    redirected (Stripe does not follow redirects on webhooks), and local
- *    dev hosts are left alone.
+ * 5. One address, always HTTPS. Plain http:// on any of our hosts goes to
+ *    https://SITE_HOST (308 keeps a POST a POST). Over HTTPS, www.<domain>
+ *    and the old *.workers.dev address redirect page requests to SITE_HOST;
+ *    /api/* there is left alone (Stripe does not follow redirects on
+ *    webhooks). Local dev hosts are never redirected.
  *
  *   npx wrangler secret put ORIGIN_SHARED_SECRET   (same value as the backend)
  */
 
-/** A 301 to the real domain for www / workers.dev page requests, else null. */
+/** The redirect to https://SITE_HOST this request needs, or null. */
 export function canonicalRedirect(request, env) {
   const host = env.SITE_HOST;
   const url = new URL(request.url);
-  if (!host || url.hostname === host) return null;
-  const legacy = url.hostname === `www.${host}` || url.hostname.endsWith('.workers.dev');
-  if (!legacy || url.pathname.startsWith('/api/')) return null;
-  if (request.method !== 'GET' && request.method !== 'HEAD') return null;
-  return Response.redirect(`https://${host}${url.pathname}${url.search}`, 301);
+  if (!host) return null;
+  const ours = url.hostname === host || url.hostname === `www.${host}` || url.hostname.endsWith('.workers.dev');
+  if (!ours) return null;
+  const insecure = url.protocol === 'http:';
+  const safe = request.method === 'GET' || request.method === 'HEAD';
+  if (!insecure) {
+    if (url.hostname === host) return null;
+    if (url.pathname.startsWith('/api/') || !safe) return null;
+  }
+  return Response.redirect(`https://${host}${url.pathname}${url.search}`, safe ? 301 : 308);
 }
 
 const PROXY_PREFIXES = ['/api/', '/uploads/'];

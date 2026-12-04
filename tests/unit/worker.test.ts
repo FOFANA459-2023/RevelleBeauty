@@ -96,6 +96,20 @@ describe('Cloudflare Worker', () => {
       expect(res.headers.get('Strict-Transport-Security')).toBe(SECURITY_HEADERS['Strict-Transport-Security']);
     });
 
+    it('plain http on the domain goes to https', async () => {
+      const res = await worker.fetch(new Request('http://revelle-beauty.com/shop?x=1'), site());
+      expect(res.status).toBe(301);
+      expect(res.headers.get('Location')).toBe('https://revelle-beauty.com/shop?x=1');
+    });
+
+    it('a POST over plain http is redirected with 308 (stays a POST), never proxied in clear', async () => {
+      const seen = captureUpstream();
+      const res = await worker.fetch(new Request('http://revelle-beauty.com/api/auth/login', { method: 'POST', body: '{}' }), site());
+      expect(res.status).toBe(308);
+      expect(res.headers.get('Location')).toBe('https://revelle-beauty.com/api/auth/login');
+      expect(seen).toHaveLength(0);
+    });
+
     it('local dev and unconfigured deploys are never redirected', async () => {
       expect((await worker.fetch(new Request('http://localhost:8787/shop'), site())).status).toBe(200);
       expect((await worker.fetch(new Request('https://x.workers.dev/shop'), env())).status).toBe(200);
